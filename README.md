@@ -111,7 +111,6 @@ golem plugin build daily-news
 | [music](golem-plugin-music/) | 音乐命令及卡片消息，详见 [插件说明](golem-plugin-music/README.md) |
 | [pig](golem-plugin-pig/) | 多包结构的机器人插件示例，涵盖消息、命令、存储和媒体处理 |
 | [reread](golem-plugin-reread/) | 阅读相关消息处理插件 |
-| [test](golem-plugin-test/) | 插件开发与联调测试模块 |
 
 所有插件均有自己的 `go.mod`。在本仓库根目录可用 `task build:all` 构建所有插件，或用 `task build:<id>` 构建单个插件；也可进入任一插件目录单独执行 `go test ./...`。
 
