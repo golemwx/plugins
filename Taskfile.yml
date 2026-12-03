@@ -1,0 +1,43 @@
+version: "3"
+
+vars:
+  EXE_EXT: '{{if eq OS "windows"}}.exe{{end}}'
+  PLUGINS_DIR: plugins
+
+tasks:
+  'init:*':
+    desc: 从独立模板仓库创建插件模块
+    env:
+      PLUGIN_ID: '{{index .MATCH 0}}'
+      PLUGIN_TEMPLATE_REPO: '{{.TEMPLATE_REPO | default "https://github.com/golemwx/plugin-template.git"}}'
+    cmds:
+      - go run ./tools/init-plugin/main.go
+
+  build:all:
+    desc: 构建当前目录下的全部插件模块
+    method: none
+    sources: ['golem-plugin-?*/go.mod']
+    cmds:
+      - for: sources
+        task: build-plugin
+        vars:
+          ID: '{{.ITEM | toSlash | dir | base | trimPrefix "golem-plugin-"}}'
+
+  'build:*':
+    desc: 按插件 ID 构建单个模块
+    cmds:
+      - task: build-plugin
+        vars:
+          ID: '{{index .MATCH 0}}'
+
+  build-plugin:
+    internal: true
+    silent: true
+    env:
+      PLUGIN_ID: '{{.ID}}'
+    preconditions:
+      - sh: 'test {{regexMatch "^[A-Za-z0-9_-]+$" .ID}} = true && test -f "golem-plugin-$PLUGIN_ID/go.mod"'
+        msg: '找不到有效的插件模块：{{.ID}}'
+    cmds:
+      - go -C "golem-plugin-$PLUGIN_ID" build -mod=readonly -trimpath -ldflags "-w -s" -o "{{.PLUGINS_DIR}}/golem-plugin-${PLUGIN_ID}{{.EXE_EXT}}" .
+      - echo 插件 [{{.ID}}] 构建完成
