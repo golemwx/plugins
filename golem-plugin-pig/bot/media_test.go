@@ -14,6 +14,7 @@ import (
 	"github.com/golemwx/sdk/plugin"
 	cdntype "github.com/golemwx/sdk/types/cdn"
 	messagetype "github.com/golemwx/sdk/types/message"
+	"google.golang.org/protobuf/proto"
 )
 
 // imageDownloadRecorder 记录图片 CDN 请求
@@ -126,12 +127,12 @@ func TestForwardQuotedVoicePreservesSource(t *testing.T) {
 	format := int32(4)
 	sender := &replyMessageRecorder{}
 	instance := &pigPlugin{Messages: sender}
-	current := &mediaTaskContext{conversation: "room@chatroom", message: &messagetype.Message{
-		Quote: &messagetype.Message{ID: 82, Data: &messagetype.Message_Voice{Voice: &messagetype.Voice{
-			Media:    &messagetype.Media{FileID: "voice-id", AesKey: "voice-key", Size: 128},
-			Duration: 2300, Format: &format,
-		}}},
+	quote := fullQuoteFixture()
+	quote.Data = &messagetype.Message_Voice{Voice: &messagetype.Voice{
+		Media:    &messagetype.Media{FileID: "voice-id", AesKey: "voice-key", Size: 128},
+		Duration: 2300, Format: &format,
 	}}
+	current := &mediaTaskContext{conversation: "room@chatroom", message: &messagetype.Message{Quote: quote}}
 	if _, err := instance.forwardIncomingMedia(t.Context(), current, "1"); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,8 @@ func TestForwardQuotedVoicePreservesSource(t *testing.T) {
 	outgoing := sender.sent[0]
 	if outgoing.GetDirection() != messagetype.DirectionOutbound || outgoing.GetReceiver().GetUsername() != "room@chatroom" ||
 		outgoing.GetID() != 82 || outgoing.GetVoice().GetMedia().GetFileID() != "voice-id" ||
-		outgoing.GetVoice().GetDuration() != 2300 || outgoing.GetVoice().GetFormat() != 4 {
+		outgoing.GetVoice().GetDuration() != 2300 || outgoing.GetVoice().GetFormat() != 4 ||
+		outgoing.GetQuote() == nil || outgoing.GetQuote() == quote || !proto.Equal(outgoing.GetQuote(), quote) {
 		t.Fatalf("转发语音载荷不符：%v", outgoing)
 	}
 }

@@ -377,15 +377,18 @@ func TestPigPluginOnConsumeTreatsOnlyBotPatAsMention(t *testing.T) {
 	}
 }
 
-// TestPigPluginOnConsumeTreatsOnlyQuotedBotMessageAsMention 验证引用机器人消息必回但引用其他人不绕过概率
+// TestPigPluginOnConsumeTreatsOnlyQuotedBotMessageAsMention 验证群聊引用机器人消息必回但引用其他人不绕过概率
 func TestPigPluginOnConsumeTreatsOnlyQuotedBotMessageAsMention(t *testing.T) {
 	for _, test := range []struct {
 		name         string
 		quotedSender string
+		quotedMember string
 		wantQueued   bool
 	}{
-		{name: "引用机器人消息", quotedSender: "bot-account", wantQueued: true},
-		{name: "引用其他成员消息", quotedSender: "bob", wantQueued: false},
+		{name: "群聊引用机器人消息", quotedSender: "room@chatroom", quotedMember: "bot-account", wantQueued: true},
+		{name: "群聊引用其他成员消息", quotedSender: "room@chatroom", quotedMember: "bob", wantQueued: false},
+		{name: "群聊缺少成员时回退发送者", quotedSender: "bot-account", wantQueued: true},
+		{name: "群聊优先成员而非发送者", quotedSender: "bot-account", quotedMember: "bob", wantQueued: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			queue := make(chan messageTask, 1)
@@ -394,15 +397,19 @@ func TestPigPluginOnConsumeTreatsOnlyQuotedBotMessageAsMention(t *testing.T) {
 				queue:         queue,
 				workerContext: t.Context(),
 			}
+			quote := &messagetype.Message{
+				ID: 42, Sender: &contacttype.Contact{Username: test.quotedSender},
+			}
+			if test.quotedMember != "" {
+				quote.Member = &chatroomtype.Member{Chatroom: "room@chatroom", Username: test.quotedMember}
+			}
 			incoming := &messagetype.Message{
 				Direction: messagetype.DirectionInbound,
 				Sender:    &contacttype.Contact{Username: "room@chatroom"},
 				Receiver:  &contacttype.Contact{Username: "bot-account"},
 				Content:   "帮我看看这个",
 				Data:      &messagetype.Message_Text{Text: &messagetype.Text{Content: "帮我看看这个"}},
-				Quote: &messagetype.Message{
-					ID: 42, Sender: &contacttype.Contact{Username: test.quotedSender},
-				},
+				Quote:     quote,
 			}
 			accepted := instance.OnConsume(t.Context(), &eventtype.Event{
 				ID: "event-quote-" + test.name, Data: &eventtype.Event_Message{Message: incoming},
@@ -418,6 +425,149 @@ func TestPigPluginOnConsumeTreatsOnlyQuotedBotMessageAsMention(t *testing.T) {
 				t.Fatalf("queued quote task = %+v, want a group mention exempt from probability", task)
 			}
 		})
+	}
+}
+
+// TestIsQuotedBotSelectsMemberThenSender 验证群聊优先引用成员、单聊回退引用发送者
+func TestIsQuotedBotSelectsMemberThenSender(t *testing.T) {
+	instance := &pigPlugin{selfUsername: "bot-account"}
+	matchesBot := func(target string) bool { return target == "bot-account" }
+	tests := []struct {
+		name   string
+		quoted *messagetype.Message
+		want   bool
+	}{
+		{
+			name: "群聊引用机器人消息",
+			quoted: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "room@chatroom"},
+				Member: &chatroomtype.Member{Chatroom: "room@chatroom", Username: "bot-account"},
+			},
+			want: true,
+		},
+		{
+			name: "群聊引用其他成员",
+			quoted: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "room@chatroom"},
+				Member: &chatroomtype.Member{Chatroom: "room@chatroom", Username: "bob"},
+			},
+		},
+		{
+			name: "群聊缺少成员时回退发送者",
+			quoted: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "bot-account"},
+			},
+			want: true,
+		},
+		{
+			name: "群聊成员优先于发送者",
+			quoted: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "bot-account"},
+				Member: &chatroomtype.Member{Chatroom: "room@chatroom", Username: "bob"},
+			},
+		},
+		{
+			name: "单聊引用机器人消息",
+			quoted: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "bot-account"},
+			},
+			want: true,
+		},
+		{
+			name: "单聊引用对方消息",
+			quoted: &messagetype.Message{
+				Sender: &contacttype.Contact{Username: "alice"},
+			},
+		},
+		{name: "没有引用", quoted: nil},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := instance.isQuotedBot(test.quoted, matchesBot); got != test.want {
+				t.Fatalf("isQuotedBot() = %t, want %t", got, test.want)
+			}
+		})
+	}
+}
+
+// TestQuotedMessageSummaryPrefersMemberThenSender 验证引用摘要优先成员资料再回退发送者
+func TestQuotedMessageSummaryPrefersMemberThenSender(t *testing.T) {
+	tests := []struct {
+		name   string
+		quoted *messagetype.Message
+		want   string
+		avoid  string
+	}{
+		{
+			name: "群聊成员群昵称",
+			quoted: &messagetype.Message{
+				ID: 82, Type: &messagetype.Type{Desc: "文本"}, Content: "原消息",
+				Sender: &contacttype.Contact{Username: "room@chatroom", Nickname: "会话昵称"},
+				Member: &chatroomtype.Member{Username: "member-bob", Nickname: "成员昵称", DisplayName: "群内昵称"},
+			},
+			want:  "发送者 群内昵称",
+			avoid: "会话昵称",
+		},
+		{
+			name: "群聊成员昵称",
+			quoted: &messagetype.Message{
+				ID: 82, Content: "原消息",
+				Sender: &contacttype.Contact{Username: "room@chatroom", Nickname: "会话昵称"},
+				Member: &chatroomtype.Member{Username: "member-bob", Nickname: "成员昵称"},
+			},
+			want:  "发送者 成员昵称",
+			avoid: "会话昵称",
+		},
+		{
+			name: "群聊成员账号",
+			quoted: &messagetype.Message{
+				ID: 82, Content: "原消息",
+				Sender: &contacttype.Contact{Username: "room@chatroom", Nickname: "会话昵称"},
+				Member: &chatroomtype.Member{Username: "member-bob"},
+			},
+			want:  "发送者 member-bob",
+			avoid: "会话昵称",
+		},
+		{
+			name: "单聊回退发送者昵称",
+			quoted: &messagetype.Message{
+				ID: 82, Content: "原消息",
+				Sender: &contacttype.Contact{Username: "alice", Nickname: "张三"},
+			},
+			want: "发送者 张三",
+		},
+		{
+			name: "单聊回退发送者账号",
+			quoted: &messagetype.Message{
+				ID: 82, Content: "原消息",
+				Sender: &contacttype.Contact{Username: "alice"},
+			},
+			want: "发送者 alice",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			summary := quotedMessageSummary(test.quoted)
+			if !strings.Contains(summary, test.want) || (test.avoid != "" && strings.Contains(summary, test.avoid)) {
+				t.Fatalf("quotedMessageSummary() = %q, want %q without %q", summary, test.want, test.avoid)
+			}
+		})
+	}
+}
+
+// TestMessageMentionsBotKeepsPlainMessageBehavior 验证无引用普通消息不因发送者字段被误判为提及机器人
+func TestMessageMentionsBotKeepsPlainMessageBehavior(t *testing.T) {
+	instance := &pigPlugin{selfUsername: "bot-account"}
+	incoming := &messagetype.Message{
+		Sender:  &contacttype.Contact{Username: "alice"},
+		Content: "普通消息",
+		Data:    &messagetype.Message_Text{Text: &messagetype.Text{Content: "普通消息"}},
+	}
+	if instance.messageMentionsBot(incoming, nil) {
+		t.Fatal("无引用普通消息不应被判定为提及机器人")
+	}
+	if prompt := promptForMessage(incoming); prompt != "普通消息" {
+		t.Fatalf("无引用普通消息提示词发生变化：%q", prompt)
 	}
 }
 

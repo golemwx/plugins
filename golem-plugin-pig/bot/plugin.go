@@ -597,13 +597,7 @@ func quotedMessageSummary(quoted *messagetype.Message) string {
 	if kind := strings.TrimSpace(quoted.GetType().GetDesc()); kind != "" {
 		parts = append(parts, kind)
 	}
-	sender := quoted.GetMember().GetDisplayName()
-	if sender == "" {
-		sender = quoted.GetSender().GetNickname()
-	}
-	if sender == "" {
-		sender = quoted.GetSender().GetUsername()
-	}
+	sender := quotedSenderDisplayName(quoted)
 	if sender != "" {
 		parts = append(parts, "发送者 "+sender)
 	}
@@ -615,6 +609,36 @@ func quotedMessageSummary(quoted *messagetype.Message) string {
 		content = "正文未提供"
 	}
 	return strings.Join(parts, "，") + "：" + content
+}
+
+// quotedSenderDisplayName 返回引用原消息的可读发送者，群聊优先成员再回退会话发送者
+func quotedSenderDisplayName(quoted *messagetype.Message) string {
+	if quoted == nil {
+		return ""
+	}
+	if member := quoted.GetMember(); member != nil {
+		for _, name := range []string{member.GetDisplayName(), member.GetNickname(), member.GetUsername()} {
+			if name != "" {
+				return name
+			}
+		}
+	}
+	sender := quoted.GetSender()
+	if sender.GetNickname() != "" {
+		return sender.GetNickname()
+	}
+	return sender.GetUsername()
+}
+
+// isQuotedBot 判断引用原消息是否来自机器人，群聊优先成员再回退会话发送者
+func (instance *pigPlugin) isQuotedBot(quoted *messagetype.Message, matchesBot func(string) bool) bool {
+	if quoted == nil || matchesBot == nil {
+		return false
+	}
+	if username := quoted.GetMember().GetUsername(); username != "" {
+		return matchesBot(username)
+	}
+	return matchesBot(quoted.GetSender().GetUsername())
 }
 
 // messageBodySummary 提取常见消息类型的安全可读正文
@@ -847,7 +871,7 @@ func (instance *pigPlugin) messageMentionsBot(incoming *messagetype.Message, con
 	if pat := incoming.GetPat(); pat != nil && matchesBot(pat.GetTo()) {
 		return true
 	}
-	if quote := incoming.GetQuote(); quote != nil && matchesBot(quote.GetSender().GetUsername()) {
+	if quote := incoming.GetQuote(); quote != nil && instance.isQuotedBot(quote, matchesBot) {
 		return true
 	}
 	if text != nil {

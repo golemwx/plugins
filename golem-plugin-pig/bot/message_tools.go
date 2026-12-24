@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	messagetype "github.com/golemwx/sdk/types/message"
+	"google.golang.org/protobuf/proto"
 )
 
 // sendAgentMessage 发送消息并记录 PiG 拥有的消息 ID
@@ -33,12 +34,20 @@ func (instance *pigPlugin) sendAgentMessage(ctx context.Context, conversation st
 	return receipt, nil
 }
 
-// replyQuote 将入站消息的引用转换为发送所需的最小引用载荷
+// replyQuote 深拷贝入站消息的完整引用元数据
 func replyQuote(incoming *messagetype.Message) *messagetype.Message {
-	if incoming == nil || incoming.GetQuote() == nil || incoming.GetQuote().GetID() == 0 {
+	if incoming == nil {
 		return nil
 	}
-	return &messagetype.Message{ID: incoming.GetQuote().GetID()}
+	quote := incoming.GetQuote()
+	if quote == nil || quote.GetID() == 0 {
+		return nil
+	}
+	cloned, ok := proto.Clone(quote).(*messagetype.Message)
+	if !ok {
+		return nil
+	}
+	return cloned
 }
 
 // revokeAgentMessage 只撤回 PiG 在当前会话中发出的消息

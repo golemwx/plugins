@@ -13,6 +13,7 @@ import (
 	"github.com/golemwx/plugins/pig/emoji"
 	"github.com/golemwx/plugins/pig/policy"
 	"github.com/golemwx/sdk/business/contact"
+	messagebusiness "github.com/golemwx/sdk/business/message"
 	"github.com/golemwx/sdk/frame"
 	"github.com/golemwx/sdk/plugin"
 	chatroomtype "github.com/golemwx/sdk/types/chatroom"
@@ -21,6 +22,7 @@ import (
 	messagetype "github.com/golemwx/sdk/types/message"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // stickerMD5 是测试消息携带的微信表情标识
@@ -155,14 +157,20 @@ func TestEmojiReadCollectAndSend(t *testing.T) {
 func TestForwardEmojiWithOnlyMD5(t *testing.T) {
 	sender := &reminderMessageRecorder{}
 	instance := &pigPlugin{Messages: sender}
-	current := &mediaTaskContext{conversation: "room@chatroom", message: &messagetype.Message{
-		Quote: &messagetype.Message{ID: 100, Data: &messagetype.Message_Emoji{Emoji: &messagetype.Emoji{ExternMD5: stickerMD5}}},
-	}}
+	quote := fullQuoteFixture()
+	quote.ID = 100
+	quote.Data = &messagetype.Message_Emoji{Emoji: &messagetype.Emoji{ExternMD5: stickerMD5}}
+	current := &mediaTaskContext{conversation: "room@chatroom", message: &messagetype.Message{Quote: quote}}
 	if _, err := instance.forwardIncomingMedia(t.Context(), current, "1"); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 || sender.sent[0].GetEmoji().GetMedia().GetMD5() != stickerMD5 {
+	if len(sender.sent) != 1 || sender.sent[0].GetType().GetCode() != messagebusiness.TypeEmoji.Code ||
+		sender.sent[0].GetEmoji().GetMedia().GetMD5() != stickerMD5 {
 		t.Fatal("仅凭消息自带的 MD5 直接转发表情失败")
+	}
+	if sender.sent[0].GetQuote() == nil || sender.sent[0].GetQuote() == quote ||
+		!proto.Equal(sender.sent[0].GetQuote(), quote) {
+		t.Fatalf("表情引用元数据丢失：%v", sender.sent[0].GetQuote())
 	}
 }
 

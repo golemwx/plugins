@@ -47,7 +47,7 @@
 
 - 当前插件模块基于 `github.com/golemwx/sdk`，SDK 支持 `Observer`、`Consumer`、方向限定订阅、`topic.MessageAll` 层级主题匹配、`message.Ability`、`cdn.Ability`、命令 `ScopeOwner` 和 `plugin.Config[T]`。
 - SDK 的 CDN 能力包含图片、视频、视频封面和文件下载，以及图片、视频和文件上传；没有公开的语音下载/上传方法。表情消息若包含 `cdnurl`，插件受限请求该 URL，不将它误作 CDN 文件 ID。
-- `Message.Quote` 支持引用回复，只需发送被引用消息 ID；服务端消息 ID 使用 `uint64`。PiG 可通过自定义工具转发当前或引用消息附件，并从 Agent 工作区发送图片、视频和文件。
+- `Message.Quote` 复用 `Message` 保存被引用原消息资料：`Sender.Username` 为 `fromusr`，`Member.Username` 为群聊 `chatusr`，`Content`、`Type`、`ID`、`Timestamp` 为原消息元数据；文本回复完整保留引用元数据，图片、视频和表情引用保持原有行为。服务端消息 ID 使用 `uint64`。PiG 可通过自定义工具转发当前或引用消息附件，并从 Agent 工作区发送图片、视频和文件。
 - PiG 官方 Go SDK 明确支持在 Go 程序中创建并控制 PiG Session，而不启动 CLI 子进程；公开包提供 Runtime、Session 和自定义 Agent Tool 等扩展点。插件可在同一进程内将 Golem 的 `message.Ability`、`cdn.Ability` 包装为 Agent 工具。
 - PiG 支持通过 Agent Directory 加载 MCP 配置和 Skills；PiG Session 可以持久化为 JSONL。PiG 当前仍为 0.x，官方说明 API 尚未稳定且 Windows 支持为 preview，集成必须固定版本并验证目标平台，不使用 `latest` 浮动依赖。
 - PiG 的主要产品形态是终端 Agent；Go SDK 可在当前进程内创建和控制 Session，但不提供本项目所需的 Web Dashboard。首期只通过 `/pig` 命令管理，浏览器管理面板留待后续。

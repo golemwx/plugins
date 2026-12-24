@@ -13,6 +13,7 @@ import (
 	"github.com/golemwx/sdk/plugin"
 	cdntype "github.com/golemwx/sdk/types/cdn"
 	messagetype "github.com/golemwx/sdk/types/message"
+	"google.golang.org/protobuf/proto"
 )
 
 // workspaceUploadRecorder 记录 Agent 工作区媒体上传请求
@@ -79,12 +80,15 @@ func TestSendWorkspaceMediaUploadsCommonTypes(t *testing.T) {
 				dataDir: root, CDN: uploader, Messages: sender,
 				Settings: &plugin.Config[policy.Config]{Snapshot: policy.Config{MaxMediaBytes: 1024}},
 			}
-			current := &mediaTaskContext{conversation: "alice", message: &messagetype.Message{Quote: &messagetype.Message{ID: 82}}}
+			quote := fullQuoteFixture()
+			current := &mediaTaskContext{conversation: "alice", message: &messagetype.Message{Quote: quote}}
 			messageID, err := instance.sendWorkspaceMedia(t.Context(), current, test.kind, test.path)
 			if err != nil || messageID != 99 {
 				t.Fatalf("sendWorkspaceMedia() = (%d, %v)", messageID, err)
 			}
-			if len(sender.sent) != 1 || sender.sent[0].GetReceiver().GetUsername() != "alice" || sender.sent[0].GetQuote().GetID() != 82 {
+			if len(sender.sent) != 1 || sender.sent[0].GetReceiver().GetUsername() != "alice" ||
+				sender.sent[0].GetQuote() == nil || sender.sent[0].GetQuote() == quote ||
+				!proto.Equal(sender.sent[0].GetQuote(), quote) {
 				t.Fatalf("出站消息目标或引用不符：%v", sender.sent)
 			}
 			switch test.kind {

@@ -8,6 +8,7 @@ import (
 	"github.com/golemwx/plugins/pig/conversation"
 	"github.com/golemwx/sdk/business/message"
 	messagetype "github.com/golemwx/sdk/types/message"
+	"google.golang.org/protobuf/proto"
 )
 
 type replyMessageRecorder struct {
@@ -71,19 +72,22 @@ func TestSendAgentReplySuppressesNoReplyForEveryConversation(t *testing.T) {
 	}
 }
 
-// TestSendAgentReplyQuotesIncomingMessage 验证普通文本回复使用被引用消息 ID
+// TestSendAgentReplyQuotesIncomingMessage 验证普通文本回复保留完整引用元数据
 func TestSendAgentReplyQuotesIncomingMessage(t *testing.T) {
 	store, err := conversation.NewStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	quote := fullQuoteFixture()
+	incoming := &messagetype.Message{Quote: quote}
 	sender := &replyMessageRecorder{receiptID: 123}
 	instance := &pigPlugin{Messages: sender, store: store}
-	quote := &messagetype.Message{ID: 82}
-	if err := instance.sendAgentReply(t.Context(), "room@chatroom", "这张图看起来不错", quote); err != nil {
+	if err := instance.sendAgentReply(t.Context(), "room@chatroom", "这张图看起来不错", replyQuote(incoming)); err != nil {
 		t.Fatal(err)
 	}
-	if len(sender.sent) != 1 || sender.sent[0].GetQuote().GetID() != 82 || sender.sent[0].GetType().GetDesc() != message.TypeQuote.Desc {
+	if len(sender.sent) != 1 || sender.sent[0].GetType().GetDesc() != message.TypeQuote.Desc ||
+		sender.sent[0].GetQuote() == nil || sender.sent[0].GetQuote() == quote ||
+		!proto.Equal(sender.sent[0].GetQuote(), quote) {
 		t.Fatalf("引用回复载荷不符：%v", sender.sent)
 	}
 	if store.LastAgentMessage("room@chatroom") != 123 {
